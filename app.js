@@ -15,7 +15,7 @@ const S = {
   cats: [], diets: [], meals: [], counters: [], events: [], meds: [], health: [],
   catId: null, histCat: 'all', histKind: 'all', histLimit: 150, healthCat: 'all',
 };
-const APP_VERSION = '2026-11-19.2';
+const APP_VERSION = '2026-11-22.1';
 const VIEW_KEYS = ['tab', 'catId', 'healthTab', 'healthCat', 'histCat', 'histKind'];
 try { Object.assign(S, Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem('view') || '{}')).filter(([k]) => VIEW_KEYS.includes(k)))); } catch (e) {}
 if (!['today', 'health', 'history', 'cats'].includes(S.tab)) S.tab = 'today';
@@ -634,7 +634,9 @@ function mealSheet(catId, slotK, day = today()) {
       const data = await run(db().from('meals').upsert(row, { onConflict: 'cat_id,day,slot' }).select().single());
       S.meals = S.meals.filter(x => x.id !== data.id && !(x.cat_id === catId && x.day === day && x.slot === slotK)).concat(data);
       closeSheet(); render();
-      toast(`${AMT[b.dataset.amt].ico} ${c.name}: ${AMT[b.dataset.amt].t.toLowerCase()}`);
+      const everyone = S.cats.length > 1 && b.dataset.amt === 'all' && S.cats.every(x => mealFor(x.id, day, slotK)?.amount === 'all');
+      if (everyone) { confetti(); toast(`🎉 Everyone ate it all! (${s.name.toLowerCase()} meal)`); }
+      else toast(`${AMT[b.dataset.amt].ico} ${c.name}: ${AMT[b.dataset.amt].t.toLowerCase()}`);
     }));
     const del = $('#ml-del', sh);
     if (del) del.onclick = () => busy(del, async () => { await remove('meals', m.id); closeSheet(); });
@@ -1045,6 +1047,38 @@ function resizeImage(file, size = 360) {
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad image')); };
     img.src = url;
   });
+}
+
+/* ---------- confetti ---------- */
+function confetti() {
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cv = document.createElement('canvas'), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = innerWidth, H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:90';
+  document.body.appendChild(cv);
+  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  const cols = [...S.cats.map(c => c.color), '#E8875B', '#F6D365', '#8FB3E8'];
+  const shapes = ['rect', 'circle', 'paw'];
+  const P = Array.from({ length: 150 }, (_, i) => {
+    const left = i % 2 === 0, a = (left ? -60 : -120) * Math.PI / 180 + (Math.random() - .5) * .9, v = 9 + Math.random() * 9;
+    return { x: left ? 0 : W, y: H * .75, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 4 + Math.random() * 5, rot: Math.random() * 6, vr: (Math.random() - .5) * .3,
+      c: cols[i % cols.length], sh: shapes[i % 9 === 0 ? 2 : i % 2] };
+  });
+  const t0 = performance.now();
+  (function frame(t) {
+    const el = t - t0; ctx.clearRect(0, 0, W, H);
+    P.forEach(p => {
+      p.vy += .32; p.vx *= .99; p.vy *= .99; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.globalAlpha = Math.max(0, 1 - Math.max(0, el - 2200) / 800);
+      ctx.fillStyle = p.c;
+      if (p.sh === 'rect') ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r);
+      else if (p.sh === 'circle') { ctx.beginPath(); ctx.arc(0, 0, p.r / 1.4, 0, 7); ctx.fill(); }
+      else { ctx.font = `${p.r * 3.4}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🐾', 0, 0); }
+      ctx.restore();
+    });
+    if (el < 3000) requestAnimationFrame(frame); else cv.remove();
+  })(t0);
 }
 
 /* ---------- backup ---------- */
