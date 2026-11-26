@@ -15,35 +15,44 @@ const S = {
   cats: [], diets: [], meals: [], counters: [], events: [], meds: [], health: [],
   catId: null, histCat: 'all', histKind: 'all', histLimit: 150, healthCat: 'all',
 };
-const APP_VERSION = '2026-11-22.1';
+const APP_VERSION = '2026-11-26.4';
 const VIEW_KEYS = ['tab', 'catId', 'healthTab', 'healthCat', 'histCat', 'histKind'];
 try { Object.assign(S, Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem('view') || '{}')).filter(([k]) => VIEW_KEYS.includes(k)))); } catch (e) {}
 if (!['today', 'health', 'history', 'cats'].includes(S.tab)) S.tab = 'today';
 function saveView() { try { localStorage.setItem('view', JSON.stringify(Object.fromEntries(VIEW_KEYS.map(k => [k, S[k]])))); } catch (e) {} }
 
+/* ---------- icons ---------- */
+const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${(window.CAT_ICONS || {})[n] || ''}"/></svg>`;
+document.querySelectorAll('i[data-ic]').forEach(el => { el.outerHTML = ic(el.dataset.ic); });
+function pie(f) { // small fill indicator for how much was eaten
+  const r = 7, a = f * 2 * Math.PI, x = 9 + r * Math.sin(a), y = 9 - r * Math.cos(a);
+  const fill = f >= 1 ? `<circle cx="9" cy="9" r="${r}" fill="currentColor"/>` : f > 0 ? `<path d="M9 9 L9 2 A${r} ${r} 0 ${f > .5 ? 1 : 0} 1 ${x.toFixed(2)} ${y.toFixed(2)} Z" fill="currentColor"/>` : '';
+  return `<svg class="pie" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="${r}" fill="none" stroke="currentColor" stroke-width="1.6"/>${fill}</svg>`;
+}
+
 /* ---------- constants ---------- */
 const SLOTS = [
-  { k: 'morning', ico: '🌅', name: 'Morning' },
-  { k: 'midday', ico: '☀️', name: 'Midday', time: '13:30' },
-  { k: 'evening', ico: '🌇', name: 'Evening', time: '19:30' },
-  { k: 'night', ico: '🌙', name: 'Night' },
+  { k: 'morning', ico: ic('sunrise'), name: 'Morning' },
+  { k: 'midday', ico: ic('sun'), name: 'Midday', time: '13:30' },
+  { k: 'evening', ico: ic('sunset'), name: 'Evening', time: '19:30' },
+  { k: 'night', ico: ic('moon'), name: 'Night' },
 ];
 const SLOT = Object.fromEntries(SLOTS.map(s => [s.k, s]));
 const AMT = {
-  all: { t: 'Ate it all', short: 'All', ico: '😻', f: 1 },
-  most: { t: 'Most of it', short: '¾', ico: '😺', f: .75 },
-  half: { t: 'About half', short: '½', ico: '😼', f: .5 },
-  little: { t: 'Just a little', short: '¼', ico: '😿', f: .25 },
-  none: { t: 'Nothing', short: '0', ico: '🙀', f: 0 },
+  all: { t: 'Ate it all', short: 'All', ico: pie(1), f: 1 },
+  most: { t: 'Most of it', short: '¾', ico: pie(.75), f: .75 },
+  half: { t: 'About half', short: '½', ico: pie(.5), f: .5 },
+  little: { t: 'Just a little', short: '¼', ico: pie(.25), f: .25 },
+  none: { t: 'Nothing', short: '0', ico: pie(0), f: 0 },
 };
 const LITTER = [
-  ['Diarrhea', '💧'], ['Soft stool', '🟤'], ['Constipation', '🧱'], ['Straining', '😣'],
-  ['Blood in stool/urine', '🩸'], ['Outside the box', '🚫'], ['Other', '❓'],
+  ['Diarrhea', ic('droplet')], ['Soft stool', ic('circle')], ['Constipation', ic('lock')], ['Straining', ic('mood-sad')],
+  ['Blood in stool/urine', ic('droplet-half-2')], ['Outside the box', ic('box-off')], ['Other', ic('dots')],
 ];
 const HKIND = {
-  vaccine: { t: 'Vaccines', one: 'Vaccine', ico: '💉', sugg: ['Tricat (core)', 'Rabies', 'FeLV'] },
-  antiparasitic: { t: 'Antiparasitics', one: 'Antiparasitic', ico: '🐛', sugg: ['Flea & tick', 'Dewormer', 'Spot-on (all-in-one)'] },
-  vet: { t: 'Vet visits', one: 'Vet visit', ico: '🩺', sugg: ['Check-up', 'Follow-up', 'Dental', 'Blood test'] },
+  vaccine: { t: 'Vaccines', one: 'Vaccine', ico: ic('vaccine'), sugg: ['Tricat (core)', 'Rabies', 'FeLV'] },
+  antiparasitic: { t: 'Antiparasitics', one: 'Antiparasitic', ico: ic('bug'), sugg: ['Flea & tick', 'Dewormer', 'Spot-on (all-in-one)'] },
+  vet: { t: 'Vet visits', one: 'Vet visit', ico: ic('stethoscope'), sugg: ['Check-up', 'Follow-up', 'Dental', 'Blood test'] },
 };
 const COLORS = ['#F2A65A', '#EE8FA9', '#7FB894', '#8FB3E8', '#B79CE0', '#E8C26A', '#E07E6E', '#6EC1C1'];
 
@@ -147,7 +156,7 @@ async function run(promise) {
   const { data, error } = await promise;
   if (error) {
     console.error(error);
-    toast('⚠️ ' + (error.message || 'Could not save — check your connection'));
+    toast((error.message || 'Could not save — check your connection'));
     throw error;
   }
   return data;
@@ -168,17 +177,36 @@ async function remove(t, id) {
 }
 
 /* ---------- derived ---------- */
-function currentDiet(catId) {
-  const ds = S.diets.filter(d => d.cat_id === catId);
-  return ds[ds.length - 1] || null;
+function currentDiet(catId, day) {
+  const ds = S.diets.filter(d => d.cat_id === catId && (!day || d.from_date <= day));
+  return ds[ds.length - 1] || (day ? currentDiet(catId) : null);
+}
+/* A food plan: for each meal, a list of foods with grams. Older entries (one food, same grams every meal) are read as a plan too. */
+function planOf(d) {
+  if (!d) return null;
+  const p = d.plan;
+  if (p && typeof p === 'object' && SLOTS.every(s => Array.isArray(p[s.k]))) return p;
+  const g = Number(d.meal_g) || 0;
+  return Object.fromEntries(SLOTS.map(s => [s.k, d.food && g ? [{ food: d.food, g }] : []]));
+}
+const slotItems = (d, k) => (planOf(d)?.[k] || []).filter(x => x && x.food && Number(x.g) > 0);
+const slotGrams = (d, k) => round(slotItems(d, k).reduce((a, x) => a + Number(x.g), 0), 1);
+const slotText = (d, k) => slotItems(d, k).map(x => `${x.food} ${round(Number(x.g), 1)} g`).join(' + ');
+const dietTotal = d => round(SLOTS.reduce((a, s) => a + slotGrams(d, s.k), 0), 1);
+const dietFoods = d => [...new Set(SLOTS.flatMap(s => slotItems(d, s.k).map(x => x.food)))];
+function dietSummary(d) {
+  if (!d || !dietTotal(d)) return '';
+  const same = SLOTS.every(s => slotText(d, s.k) === slotText(d, 'morning'));
+  if (same && slotItems(d, 'morning').length === 1) return `${slotItems(d, 'morning')[0].food} · ${slotGrams(d, 'morning')} g × 4`;
+  return `${dietFoods(d).join(' + ')} · ${dietTotal(d)} g a day`;
 }
 const mealFor = (catId, day, slot) => S.meals.find(m => m.cat_id === catId && m.day === day && m.slot === slot);
 function dayIntake(catId, day) {
-  const d = currentDiet(catId);
-  const target = d ? Number(d.meal_g) * 4 : 0;
+  const d = currentDiet(catId, day);
+  const target = dietTotal(d);
   let eaten = 0, served = 0;
   S.meals.filter(m => m.cat_id === catId && m.day === day).forEach(m => {
-    const g = Number(m.served_g ?? (d ? d.meal_g : 0)) || 0;
+    const g = Number(m.served_g ?? slotGrams(d, m.slot)) || 0;
     served += g; eaten += g * AMT[m.amount].f;
   });
   return { target, eaten: round(eaten), served: round(served) };
@@ -263,9 +291,9 @@ window.addEventListener('popstate', () => {
   if (S.catId) { S.catId = null; render(); }
 });
 $('#sheet-backdrop').addEventListener('click', closeSheet);
-function confirmSheet(title, text, okText, fn) {
+function confirmSheet(title, text, okText, fn, noText = 'Cancel') {
   openSheet(`<h2>${esc(title)}</h2><p class="sheet-sub">${esc(text)}</p>
-    <div class="btn-row"><button class="btn soft" data-act="close">Cancel</button><button class="btn danger" id="cf-ok">${esc(okText)}</button></div>`,
+    <div class="btn-row"><button class="btn soft" data-act="close">${esc(noText)}</button><button class="btn danger" id="cf-ok">${esc(okText)}</button></div>`,
   sh => { $('#cf-ok', sh).onclick = async () => { await fn(); closeSheet(); }; });
 }
 const busy = async (btn, fn) => { if (btn.disabled) return; btn.disabled = true; try { await fn(); } catch (e) { /* toast shown */ } finally { btn.disabled = false; } };
@@ -284,14 +312,14 @@ function render() {
   }
   tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
   if (!S.loaded) {
-    app.innerHTML = S.loadError ? errorView() : `<div class="boot"><div class="boot-paw">🐾</div></div>`;
+    app.innerHTML = S.loadError ? errorView() : `<div class="boot"><div class="boot-paw">${ic('paw')}</div></div>`;
     return;
   }
   const views = { today: todayView, health: healthView, history: historyView, cats: catsView };
-  app.innerHTML = (S.loadError ? `<div class="banner">⚠️ Couldn't refresh: ${esc(S.loadError)} <button class="link" data-act="retry">Retry</button></div>` : '') + views[S.tab]();
+  app.innerHTML = (S.loadError ? `<div class="banner">${ic('alert-triangle')} Couldn't refresh: ${esc(S.loadError)} <button class="link" data-act="retry">Retry</button></div>` : '') + views[S.tab]();
 }
 function errorView() {
-  return `<div class="login"><div class="logo">😿</div><h1>Can't reach the database</h1>
+  return `<div class="login"><div class="logo">${ic('cloud-off')}</div><h1>Can't reach the database</h1>
     <p class="muted">${esc(S.loadError)}</p>
     <p class="muted small">If nobody opened the app for a week, the free database may be paused: open supabase.com → your project → <b>Restore</b>.</p>
     <button class="btn" data-act="retry">Try again</button></div>`;
@@ -299,7 +327,7 @@ function errorView() {
 
 /* Login */
 function loginView() {
-  return `<div class="login"><div class="logo">🐾</div><h1>Cat Tracker</h1><div class="muted">Meals, health and behaviour for your cats</div>
+  return `<div class="login"><div class="logo">${ic('paw')}</div><h1>Cat Tracker</h1><div class="muted">Meals, health and behaviour for your cats</div>
   <form id="login-form">
     <label class="f"><span>Email</span><input class="inp" type="email" id="lg-email" autocomplete="email" required></label>
     <label class="f"><span>Password</span><input class="inp" type="password" id="lg-pass" autocomplete="current-password" required></label>
@@ -343,17 +371,17 @@ function todayView() {
     SLOTS.some(s => slotState(id, s).cls === 'due') || medDoses(id).some(x => !x.asNeeded && !x.ev);
   const vd = viewDay(), isT = vd === today();
   const title = isT ? 'Today' : vd === addDays(today(), -1) ? 'Yesterday' : parseDay(vd).toLocaleDateString('en-GB', { weekday: 'long' });
-  let html = `<div class="today-top"><button class="day-nav" data-act="day-prev" aria-label="Previous day">‹</button>
+  let html = `<div class="today-top"><button class="day-nav" data-act="day-prev" aria-label="Previous day">${ic('chevron-left')}</button>
     <div class="grow"><h1>${esc(title)}</h1><span class="sub">${esc(parseDay(vd).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }))}</span></div>
-    ${isT ? `<button class="day-nav" disabled aria-label="Next day">›</button>` : `<button class="mini-btn" data-act="day-today">Today</button><button class="day-nav" data-act="day-next" aria-label="Next day">›</button>`}</div>`;
-  if (isDemo()) html += `<div class="demo-bar">🧪 Demo mode: sample cats, changes stay on this phone and reset daily</div>`;
+    ${isT ? `<button class="day-nav" disabled aria-label="Next day">${ic('chevron-right')}</button>` : `<button class="mini-btn" data-act="day-today">Today</button><button class="day-nav" data-act="day-next" aria-label="Next day">${ic('chevron-right')}</button>`}</div>`;
+  if (isDemo()) html += `<div class="demo-bar">${ic('flask')} Demo: sample cats, resets daily</div>`;
   html += `<div class="cat-tabs">` + S.cats.map(c => `<button class="cat-tab ${c.id === sel ? 'sel' : ''}" style="--c:${esc(c.color)}" data-act="today-cat" data-cat="${c.id}">
     ${avatar(c, 'sm')}<span>${esc(c.name)}</span>${isT && needs(c.id) ? '<i class="dot"></i>' : ''}</button>`).join('') + `</div>`;
   const mine = isT ? alerts.filter(a => a.r.cat_id === sel) : [];
   if (mine.length) {
     const a = mine[0], bad = !a.appt && a.diff <= 0;
     html += `<div class="alert-strip ${bad ? 'bad' : ''}"><button class="as-main" data-act="health-view" data-id="${a.r.id}">${HKIND[a.r.kind].ico} <span class="grow">${esc(a.r.title)}${a.appt && a.r.appt_time ? ` · ${esc(a.r.appt_time)}` : ''}</span>${dueBadge(a.diff, a.appt)}</button>
-      ${a.appt ? `<button class="mini-btn dark" data-act="vet-done" data-id="${a.r.id}">✓ Done</button>` : `<button class="mini-btn dark" data-act="health-given" data-id="${a.r.id}">✓ Given</button>`}
+      ${a.appt ? `<button class="mini-btn dark" data-act="vet-done" data-id="${a.r.id}">${ic('check')} Done</button><button class="mini-btn icon" data-act="vet-cancel" data-id="${a.r.id}" aria-label="Cancel appointment">${ic('x')}</button>` : `<button class="mini-btn dark" data-act="health-given" data-id="${a.r.id}">${ic('check')} Given</button>`}
       ${mine.length > 1 ? `<button class="more" data-act="tab" data-tab="health">+${mine.length - 1}</button>` : ''}</div>`;
   }
   html += `<div id="today-swipe" class="${S.swipeAnim || ''}">${catCard(cat(sel))}</div>`;
@@ -361,48 +389,54 @@ function todayView() {
   return html;
 }
 function catCard(c) {
-  const diet = currentDiet(c.id), t = viewDay();
+  const t = viewDay(), diet = currentDiet(c.id, t);
   const intake = dayIntake(c.id, t);
   const pct = intake.target ? Math.min(100, intake.eaten / intake.target * 100) : 0;
   const meals = SLOTS.map(s => {
-    const st = slotState(c.id, s, t);
-    const label = st.m ? fmtTime(st.m.at) : (s.time || s.name);
-    const val = st.m ? `${AMT[st.m.amount].short}${st.m.served_g != null ? ` · ${round(Number(st.m.served_g))}g` : ''}` : (st.cls === 'due' ? 'Due' : '—');
+    const st = slotState(c.id, s, t), m = st.m;
+    const label = m ? fmtTime(m.at) : (s.time || s.name);
+    // food for this meal: what was logged, or what's planned
+    const items = slotItems(diet, s.k);
+    const foods = m && m.food && !items.length ? `<span class="mf">${esc(m.food)}</span>`
+      : items.map(x => `<span class="mf"><b>${round(Number(x.g), 1)}g</b> ${esc(x.food)}</span>`).join('');
+    const status = m ? `<span class="m-st">${AMT[m.amount].ico}${esc(AMT[m.amount].short)}</span>`
+      : st.cls === 'due' ? `<span class="m-st due">Due</span>` : `<span class="m-st blank">${ic('plus')}</span>`;
     return `<button class="meal ${st.cls}" data-act="meal" data-cat="${c.id}" data-slot="${s.k}" data-day="${t}">
-      <span class="m-ico">${st.m ? AMT[st.m.amount].ico : s.ico}</span><span class="m-t">${esc(label)}</span><span class="m-v">${esc(val)}</span></button>`;
+      <span class="m-top"><span class="m-ico">${s.ico}</span><span class="m-t">${esc(label)}</span></span>
+      <span class="m-foods">${foods || '<span class="mf muted">No food set</span>'}</span>${status}</button>`;
   }).join('');
   const doses = medDoses(c.id, t);
   const medChips = doses.map(d => {
-    if (d.asNeeded) return `<button class="chip" data-act="med" data-med="${d.m.id}" data-key="now">💊 ${esc(d.m.name)}${d.count ? ` <span class="n">${d.count}</span>` : ' +'}</button>`;
+    if (d.asNeeded) return `<button class="chip" data-act="med" data-med="${d.m.id}" data-key="now">${ic('pill')} ${esc(d.m.name)}${d.count ? ` <span class="n">${d.count}</span>` : ' +'}</button>`;
     const when = d.key === 'day' ? '' : ` ${esc(d.key)}`;
-    return `<button class="chip ${d.ev ? 'med-done' : 'med-due'}" data-act="med" data-med="${d.m.id}" data-key="${esc(d.key)}">💊 ${esc(d.m.name)}${when} ${d.ev ? '✓' : ''}</button>`;
+    return `<button class="chip ${d.ev ? 'med-done' : 'med-due'}" data-act="med" data-med="${d.m.id}" data-key="${esc(d.key)}">${ic(d.ev ? 'circle-check' : 'pill')} ${esc(d.m.name)}${when}</button>`;
   }).join('');
   const counters = S.counters.filter(k => k.cat_id === c.id).map(k => {
     const n = evCount(c.id, e => e.kind === 'counter' && e.ref_id === k.id, t);
-    return `<button class="chip counter" data-act="count" data-id="${k.id}">${esc(k.emoji || '⭐')} ${esc(k.label)}${n ? ` <span class="n">${n}</span>` : ''}</button>`;
+    return `<button class="chip counter" data-act="count" data-id="${k.id}">${ic('point')} ${esc(k.label)}${n ? ` <span class="n">${n}</span>` : ''}</button>`;
   }).join('');
   const nV = evCount(c.id, e => e.kind === 'vomit', t), nL = evCount(c.id, e => e.kind === 'litter', t), nB = evCount(c.id, e => e.kind === 'behavior', t);
   const n = x => x ? ` <span class="n">${x}</span>` : '';
   return `<div class="card cat-card" style="--c:${esc(c.color)}">
     <div class="cat-head"><div class="grow">
-      <div class="cat-food">${diet && Number(diet.meal_g) ? `${esc(diet.food)} · ${round(Number(diet.meal_g), 1)} g × 4` : `<span class="link" data-act="diet" data-cat="${c.id}">Set food & grams →</span>`}</div></div>
-      <button class="icon-btn" data-act="open-cat" data-cat="${c.id}" aria-label="Open ${esc(c.name)}">›</button></div>
+      <div class="cat-food">${dietTotal(diet) ? `${esc(dietTotal(diet))} g a day` : `<span class="link" data-act="diet" data-cat="${c.id}">Set food & grams →</span>`}</div></div>
+      <button class="icon-btn" data-act="open-cat" data-cat="${c.id}" aria-label="Open ${esc(c.name)}">${ic('chevron-right')}</button></div>
     ${intake.target ? `<div class="progress"><div class="bar"><div class="fill" style="width:${pct}%"></div></div>
       <div class="lbl"><span>Eaten ~${intake.eaten} g</span><span>of ${round(intake.target)} g</span></div></div>` : ''}
     <div class="meals">${meals}</div>
     ${medChips ? `<div class="section-lbl">Medication</div><div class="chips">${medChips}</div>` : ''}
     <div class="section-lbl">Quick log</div>
     <div class="chips">${counters}
-      <button class="chip counter" data-act="vomit" data-cat="${c.id}">🤮 Puked${n(nV)}</button>
-      <button class="chip counter" data-act="litter" data-cat="${c.id}">💩 Litter${n(nL)}</button>
-      <button class="chip counter" data-act="weight" data-cat="${c.id}">⚖️ Weight</button>
-      <button class="chip counter" data-act="behavior" data-cat="${c.id}">📝 Other${n(nB)}</button>
-      <button class="chip ghost" data-act="add-counter" data-cat="${c.id}">＋ Button</button>
+      <button class="chip counter" data-act="vomit" data-cat="${c.id}">${ic('mood-sick')} Puked${n(nV)}</button>
+      <button class="chip counter" data-act="litter" data-cat="${c.id}">${ic('box')} Litter${n(nL)}</button>
+      <button class="chip counter" data-act="weight" data-cat="${c.id}">${ic('scale')} Weight</button>
+      <button class="chip counter" data-act="behavior" data-cat="${c.id}">${ic('notes')} Other${n(nB)}</button>
+      <button class="chip ghost" data-act="add-counter" data-cat="${c.id}">${ic('plus')} Button</button>
     </div></div>`;
 }
 
 /* Health */
-const HTABS = [['upcoming', '📅', 'Upcoming'], ['vaccine', '💉', 'Vaccines'], ['antiparasitic', '🐛', 'Parasites'], ['vet', '🩺', 'Vet']];
+const HTABS = [['upcoming', ic('calendar-event'), 'Upcoming'], ['vaccine', ic('vaccine'), 'Vaccines'], ['antiparasitic', ic('bug'), 'Parasites'], ['vet', ic('stethoscope'), 'Vet']];
 const groupKey = r => [r.kind, r.title.trim().toLowerCase(), r.on_date, r.appt_time || '', r.next_due || '', r.done_at ? 1 : 0].join('|');
 function groupRows(list, keyOf = groupKey) {
   const m = new Map();
@@ -410,7 +444,7 @@ function groupRows(list, keyOf = groupKey) {
   return [...m.values()];
 }
 const groupNames = rs => rs.length > 1 && rs.length === S.cats.length ? 'All cats' : rs.map(x => cat(x.cat_id)?.name).join(' & ');
-const groupIcon = (rs, ico) => rs.length > 1 ? `<div class="r-ico">🐾</div>` : S.healthCat === 'all' ? avatar(cat(rs[0].cat_id), 'sm') : `<div class="r-ico">${ico}</div>`;
+const groupIcon = (rs, ico) => rs.length > 1 ? `<div class="r-ico">${ic('paw')}</div>` : S.healthCat === 'all' ? avatar(cat(rs[0].cat_id), 'sm') : `<div class="r-ico">${ico}</div>`;
 const sameVisitIds = r => S.health.filter(x => x.kind === 'vet' && x.title === r.title && x.on_date === r.on_date && (x.appt_time || '') === (r.appt_time || '')).map(x => x.id);
 function sameGroupCats(r) {
   const together = S.health.filter(x => x.kind === r.kind && x.title === r.title && x.on_date === r.on_date && isLatestOfKind(x)).map(x => x.cat_id);
@@ -426,12 +460,12 @@ function healthView() {
     const alerts = healthAlerts(30).filter(a => f === 'all' || a.r.cat_id === f);
     const groups = groupRows(alerts, a => groupKey(a.r));
     html += `<div class="card">`;
-    if (!groups.length) html += `<div class="empty">Nothing due in the next 30 days 🎉</div>`;
+    if (!groups.length) html += `<div class="empty">Nothing due in the next 30 days</div>`;
     groups.forEach(g => {
       const a = g[0], rs = g.map(x => x.r), cal = healthCalGroup(rs);
       html += `<div class="row">${groupIcon(rs, HKIND[a.r.kind].ico)}<div class="grow" data-act="health-view" data-id="${ids(rs)}"><div class="r-t">${esc(a.r.title)}</div>
         <div class="r-s">${esc(groupNames(rs))} · ${a.appt ? '' : 'Due '}${esc(fmtDate(a.date, false))}${a.appt && a.r.appt_time ? ` · ${esc(a.r.appt_time)}` : ''}</div></div>
-        ${dueBadge(a.diff, a.appt)}${a.appt ? `<button class="mini-btn" data-act="vet-done" data-id="${a.r.id}">✓ Done</button>` : cal ? `<a class="icon-btn" href="${esc(cal.url)}" target="_blank" rel="noopener" aria-label="Add to calendar">📅</a>` : ''}</div>`;
+        ${dueBadge(a.diff, a.appt)}${a.appt ? `<button class="mini-btn" data-act="vet-done" data-id="${a.r.id}">${ic('check')} Done</button><button class="mini-btn icon" data-act="vet-cancel" data-id="${a.r.id}" aria-label="Cancel appointment">${ic('x')}</button>` : cal ? `<a class="icon-btn" href="${esc(cal.url)}" target="_blank" rel="noopener" aria-label="Add to calendar">${ic('calendar-plus')}</a>` : ''}</div>`;
     });
     html += `</div>`;
   } else {
@@ -442,8 +476,8 @@ function healthView() {
     groups.forEach(rs => {
       const r = rs[0], future = r.on_date > t;
       let badge = '', btn = '';
-      if (tab === 'vet' && r.done_at && r.on_date >= t) badge = `<span class="badge ok">✓ Done</span>`;
-      else if (isAppt(r)) { badge = dueBadge(diffDays(t, r.on_date), true); btn = `<button class="mini-btn" data-act="vet-done" data-id="${r.id}">✓ Done</button>`; }
+      if (tab === 'vet' && r.done_at && r.on_date >= t) badge = `<span class="badge ok">${ic('check')} Done</span>`;
+      else if (isAppt(r)) { badge = dueBadge(diffDays(t, r.on_date), true); btn = `<button class="mini-btn" data-act="vet-done" data-id="${r.id}">${ic('check')} Done</button><button class="mini-btn icon" data-act="vet-cancel" data-id="${r.id}" aria-label="Cancel appointment">${ic('x')}</button>`; }
       else if (r.next_due && rs.some(isLatestOfKind)) badge = dueBadge(diffDays(t, r.next_due));
       html += `<div class="row">${groupIcon(rs, K.ico)}<div class="grow" data-act="health-view" data-id="${ids(rs)}"><div class="r-t">${esc(r.title)}</div>
         <div class="r-s">${f === 'all' ? esc(groupNames(rs)) + ' · ' : ''}${future && !r.done_at ? '' : tab === 'vet' ? 'Visit ' : 'Given '}${esc(fmtDate(r.on_date))}${tab === 'vet' && r.appt_time ? ` · ${esc(r.appt_time)}` : ''}${repeatOf(r) ? ` · ${esc(repeatText(repeatOf(r)))}` : ''}</div></div>${badge}${btn}</div>`;
@@ -459,7 +493,7 @@ function catFilter(act, sel) {
 }
 
 /* History */
-const HFILTERS = [['all', 'Everything'], ['meals', '🍽 Meals'], ['behavior', '⭐ Behaviour'], ['vomit', '🤮 Puke'], ['litter', '💩 Litter'], ['weight', '⚖️ Weight'], ['meds', '💊 Meds']];
+const HFILTERS = [['all', 'Everything'], ['meals', 'Meals'], ['behavior', 'Behaviour'], ['vomit', 'Puke'], ['litter', 'Litter'], ['weight', 'Weight'], ['meds', 'Meds']];
 function historyItems() {
   const fc = S.histCat, fk = S.histKind, items = [];
   if (fk === 'all' || fk === 'meals') S.meals.forEach(m => {
@@ -476,12 +510,12 @@ function historyItems() {
 }
 function evDisplay(e) {
   const k = e.kind;
-  if (k === 'counter') { const c = byId(S.counters, e.ref_id); return { ico: c?.emoji || '⭐', t: e.label || c?.label || 'Counter', s: e.note }; }
-  if (k === 'behavior') return { ico: '📝', t: 'Behaviour', s: e.note };
-  if (k === 'vomit') return { ico: '🤮', t: 'Puked', s: e.note };
-  if (k === 'litter') return { ico: '💩', t: e.label || 'Litter issue', s: e.note };
-  if (k === 'weight') return { ico: '⚖️', t: `${round(Number(e.value), 2)} kg`, s: e.note };
-  if (k === 'med_given') return { ico: '💊', t: `${e.label === 'now' ? '' : ''}${e.note || 'Medication'} given`, s: e.label && !['day', 'now'].includes(e.label) ? `${e.label} dose` : '' };
+  if (k === 'counter') { const c = byId(S.counters, e.ref_id); return { ico: ic('point'), t: e.label || c?.label || 'Counter', s: e.note }; }
+  if (k === 'behavior') return { ico: ic('notes'), t: 'Behaviour', s: e.note };
+  if (k === 'vomit') return { ico: ic('mood-sick'), t: 'Puked', s: e.note };
+  if (k === 'litter') return { ico: ic('box'), t: e.label || 'Litter issue', s: e.note };
+  if (k === 'weight') return { ico: ic('scale'), t: `${round(Number(e.value), 2)} kg`, s: e.note };
+  if (k === 'med_given') return { ico: ic('pill'), t: `${e.label === 'now' ? '' : ''}${e.note || 'Medication'} given`, s: e.label && !['day', 'now'].includes(e.label) ? `${e.label} dose` : '' };
   return { ico: '•', t: k, s: e.note };
 }
 function historyView() {
@@ -489,7 +523,7 @@ function historyView() {
   html += catFilter('hist-cat', S.histCat);
   html += `<div class="filters">` + HFILTERS.map(([k, t]) => `<button class="chip ${S.histKind === k ? 'sel' : ''}" data-act="hist-kind" data-k="${k}">${t}</button>`).join('') + `</div></div>`;
   const items = historyItems();
-  if (!items.length) return html + `<div class="card empty">Nothing logged yet 🐾</div>`;
+  if (!items.length) return html + `<div class="card empty">Nothing logged yet</div>`;
   let lastDay = null, open = false;
   items.slice(0, S.histLimit).forEach(it => {
     if (it.day !== lastDay) { if (open) html += `</div>`; html += `<div class="day-lbl">${esc(fmtDayLabel(it.day))}</div><div class="card">`; open = true; lastDay = it.day; }
@@ -520,14 +554,14 @@ function catsView() {
   S.cats.forEach(c => {
     const d = currentDiet(c.id);
     html += `<div class="card cat-card" style="--c:${esc(c.color)}" data-act="open-cat" data-cat="${c.id}"><div class="cat-head">${avatar(c)}
-      <div class="grow"><div class="cat-name">${esc(c.name)}</div><div class="cat-food">${[ageText(c.birthday), d ? `${d.food} · ${round(Number(d.meal_g), 1)} g × 4` : 'No food set'].filter(Boolean).map(esc).join(' · ')}</div></div>
-      <span class="muted" style="font-size:22px">›</span></div></div>`;
+      <div class="grow"><div class="cat-name">${esc(c.name)}</div><div class="cat-food">${[ageText(c.birthday), dietTotal(d) ? dietSummary(d) : 'No food set'].filter(Boolean).map(esc).join(' · ')}</div></div>
+      <span class="muted" style="font-size:20px">${ic('chevron-right')}</span></div></div>`;
   });
   html += `<button class="btn soft full" data-act="cat-add">＋ Add a cat</button>`;
   html += `<div class="section-lbl" style="margin-top:22px">Your data</div><div class="card">
-    <div class="row" data-act="export"><div class="r-ico">📦</div><div class="grow"><div class="r-t">Backup everything</div><div class="r-s">Download a spreadsheet with all records</div></div></div>
-    ${isDemo() ? `<div class="row" data-act="demo-reset"><div class="r-ico">🔄</div><div class="grow"><div class="r-t">Reset demo data</div><div class="r-s">Start over with the sample cats</div></div></div>` : ''}
-    <div class="row" data-act="signout"><div class="r-ico">👋</div><div class="grow"><div class="r-t">Sign out</div><div class="r-s">${esc(S.user.email)}</div></div></div></div>`;
+    <div class="row" data-act="export"><div class="r-ico">${ic('download')}</div><div class="grow"><div class="r-t">Backup everything</div><div class="r-s">Download a spreadsheet with all records</div></div></div>
+    ${isDemo() ? `<div class="row" data-act="demo-reset"><div class="r-ico">${ic('refresh')}</div><div class="grow"><div class="r-t">Reset demo data</div><div class="r-s">Start over with the sample cats</div></div></div>` : ''}
+    <div class="row" data-act="signout"><div class="r-ico">${ic('logout')}</div><div class="grow"><div class="r-t">Sign out</div><div class="r-s">${esc(S.user.email)}</div></div></div></div>`;
   return html;
 }
 function catDetail(c) {
@@ -540,7 +574,7 @@ function catDetail(c) {
   const activeMeds = meds.filter(m => m.active && (!m.end_date || m.end_date >= t));
   const pastMeds = meds.filter(m => !activeMeds.includes(m));
 
-  let html = `<div class="top"><button class="icon-btn" data-act="back" aria-label="Back">‹</button><div></div><button class="icon-btn" data-act="cat-edit" data-cat="${c.id}" aria-label="Edit">✏️</button></div>`;
+  let html = `<div class="top"><button class="icon-btn" data-act="back" aria-label="Back">${ic('chevron-left')}</button><div></div><button class="icon-btn" data-act="cat-edit" data-cat="${c.id}" aria-label="Edit">${ic('pencil')}</button></div>`;
   html += `<div class="card cat-card" style="--c:${esc(c.color)}"><div class="profile-head">${avatar(c, 'lg')}<div><h1 style="font-size:28px">${esc(c.name)}</h1>
     <div class="muted" style="font-weight:700">${esc([ageText(c.birthday), weights.length ? `${round(Number(weights[weights.length - 1].value), 2)} kg` : ''].filter(Boolean).join(' · '))}</div></div></div>
     ${(c.birthday || c.microchip || c.vet || c.notes) ? `<dl class="kv" style="margin-top:14px">
@@ -550,14 +584,15 @@ function catDetail(c) {
       ${c.notes ? `<dt>Notes</dt><dd>${esc(c.notes)}</dd>` : ''}</dl>` : ''}</div>`;
 
   // Food
-  html += `<div class="section-lbl">🍽 Food</div><div class="card">
-    ${diet ? `<div class="r-t" style="font-size:18px">${esc(diet.food)}</div><div class="muted" style="font-weight:700">${round(Number(diet.meal_g), 1)} g per meal × 4 = ${round(Number(diet.meal_g) * 4)} g a day · since ${esc(fmtDate(diet.from_date))}</div>` : `<div class="muted">No food set yet</div>`}
+  html += `<div class="section-lbl">${ic('bowl')} Food</div><div class="card">
+    ${dietTotal(diet) ? `<div class="plan">${SLOTS.map(s => `<div class="plan-row"><span class="plan-slot">${s.ico} ${s.name}</span><span class="plan-food">${esc(slotText(diet, s.k) || '—')}</span></div>`).join('')}</div>
+      <div class="muted" style="font-weight:700;margin-top:8px">${dietTotal(diet)} g a day · since ${esc(fmtDate(diet.from_date))}</div>` : `<div class="muted">No food set yet</div>`}
     <div class="btn-row"><button class="btn soft" data-act="diet" data-cat="${c.id}">${diet ? 'Change food / grams' : 'Set food'}</button></div>
-    ${diets.length > 1 ? `<div class="section-lbl">Food history</div>` + diets.slice(1).map(d => `<div class="row"><div class="grow"><div class="r-t">${esc(d.food)}</div><div class="r-s">${round(Number(d.meal_g), 1)} g × 4</div></div><div class="r-time">from ${esc(fmtDate(d.from_date))}</div></div>`).join('') : ''}
+    ${diets.length > 1 ? `<div class="section-lbl">Food history</div>` + diets.slice(1).map(d => `<div class="row"><div class="grow"><div class="r-t">${esc(dietFoods(d).join(' + ') || d.food)}</div><div class="r-s">${esc(dietSummary(d))}</div></div><div class="r-time">from ${esc(fmtDate(d.from_date))}</div></div>`).join('') : ''}
   </div>`;
 
   // Medication
-  html += `<div class="section-lbl">💊 Medication</div><div class="card">`;
+  html += `<div class="section-lbl">${ic('pill')} Medication</div><div class="card">`;
   if (!activeMeds.length) html += `<div class="empty small">No current medication</div>`;
   activeMeds.forEach(m => { html += medRow(m); });
   html += `<div class="btn-row"><button class="btn soft" data-act="med-edit" data-cat="${c.id}">＋ Add medication</button></div>`;
@@ -565,29 +600,29 @@ function catDetail(c) {
   html += `</div>`;
 
   // Weight
-  html += `<div class="section-lbl">⚖️ Weight</div><div class="card">${weightChart(weights, c.color)}
+  html += `<div class="section-lbl">${ic('scale')} Weight</div><div class="card">${weightChart(weights, c.color)}
     <div class="btn-row"><button class="btn soft" data-act="weight" data-cat="${c.id}">Log weight</button></div></div>`;
 
   // Quick buttons + trends
-  html += `<div class="section-lbl">⭐ Quick buttons & last 14 days</div><div class="card" style="--c:${esc(c.color)}">`;
+  html += `<div class="section-lbl">${ic('chart-bar')} Quick buttons & last 14 days</div><div class="card" style="--c:${esc(c.color)}">`;
   counters.forEach(k => {
-    html += `<div class="row"><div class="r-ico">${esc(k.emoji || '⭐')}</div><div class="grow"><div class="r-t">${esc(k.label)}</div>${bars(c.id, e => e.kind === 'counter' && e.ref_id === k.id)}</div>
-      <button class="icon-btn" data-act="counter-del" data-id="${k.id}" aria-label="Remove button">🗑</button></div>`;
+    html += `<div class="row"><div class="r-ico">${ic('point')}</div><div class="grow"><div class="r-t">${esc(k.label)}</div>${bars(c.id, e => e.kind === 'counter' && e.ref_id === k.id)}</div>
+      <button class="icon-btn" data-act="counter-del" data-id="${k.id}" aria-label="Remove button">${ic('trash')}</button></div>`;
   });
-  [['🤮', 'Puked', e => e.kind === 'vomit'], ['💩', 'Litter issues', e => e.kind === 'litter'], ['📝', 'Other behaviour', e => e.kind === 'behavior']].forEach(([ico, lbl, p]) => {
+  [[ic('mood-sick'), 'Puked', e => e.kind === 'vomit'], [ic('box'), 'Litter issues', e => e.kind === 'litter'], [ic('notes'), 'Other behaviour', e => e.kind === 'behavior']].forEach(([ico, lbl, p]) => {
     if (S.events.some(e => e.cat_id === c.id && p(e) && diffDays(evDay(e.at), t) < 14))
       html += `<div class="row"><div class="r-ico">${ico}</div><div class="grow"><div class="r-t">${lbl}</div>${bars(c.id, p)}</div></div>`;
   });
   html += `<div class="btn-row"><button class="btn soft" data-act="add-counter" data-cat="${c.id}">＋ Add quick button</button></div></div>`;
 
-  html += `<div class="btn-row"><button class="btn soft" data-act="cat-health" data-cat="${c.id}">💉 Health records</button><button class="btn soft" data-act="cat-history" data-cat="${c.id}">📖 History</button></div>`;
+  html += `<div class="btn-row"><button class="btn soft" data-act="cat-health" data-cat="${c.id}">${ic('vaccine')} Health records</button><button class="btn soft" data-act="cat-history" data-cat="${c.id}">${ic('history')} History</button></div>`;
   return html;
 }
 function medRow(m) {
   const kind = m.kind === 'as_needed' ? 'As needed' : m.kind === 'course' ? 'Course' : 'Daily';
   const times = m.times && m.times.length ? m.times.join(', ') : '';
   const range = `${fmtDate(m.start_date, false)}${m.end_date ? ` → ${fmtDate(m.end_date, false)}` : ' → ongoing'}`;
-  return `<div class="row" data-act="med-edit" data-id="${m.id}"><div class="r-ico">💊</div><div class="grow"><div class="r-t">${esc(m.name)}${m.dose ? ` · ${esc(m.dose)}` : ''}</div>
+  return `<div class="row" data-act="med-edit" data-id="${m.id}"><div class="r-ico">${ic('pill')}</div><div class="grow"><div class="r-t">${esc(m.name)}${m.dose ? ` · ${esc(m.dose)}` : ''}</div>
     <div class="r-s">${esc([kind, times, range].filter(Boolean).join(' · '))}</div></div></div>`;
 }
 function bars(catId, pred) {
@@ -618,25 +653,22 @@ function weightChart(ws, color) {
 
 /* ---------- sheets ---------- */
 function mealSheet(catId, slotK, day = today()) {
-  const c = cat(catId), s = SLOT[slotK], m = mealFor(catId, day, slotK), diet = currentDiet(catId);
+  const c = cat(catId), s = SLOT[slotK], m = mealFor(catId, day, slotK), diet = currentDiet(catId, day);
+  const pFood = slotText(diet, slotK) || null, pG = slotGrams(diet, slotK) || null;
   const defTime = m ? toLocalInput(m.at) : (day === today() ? toLocalInput() : `${day}T${s.time || (slotK === 'morning' ? '08:00' : '23:00')}`);
   openSheet(`<h2>${esc(c.name)} · ${s.ico} ${s.name}${s.time ? ` ${s.time}` : ''}</h2>
     <div class="sheet-sub">${day === today() ? 'Today' : esc(fmtDayLabel(day))}${m ? ` · logged by ${esc(whoName(m.by_email))} at ${esc(fmtTime(m.at))}` : ''}</div>
     <div class="big-opts">${Object.entries(AMT).map(([k, a]) => `<button class="big-opt ${m && m.amount === k ? 'sel' : ''}" data-amt="${k}"><span class="bo-ico">${a.ico}</span>${a.t}</button>`).join('')}</div>
-    <details ${!diet || !Number(diet.meal_g) ? 'open' : ''}><summary class="muted small" style="font-weight:800;margin:8px 2px">Food, grams & time: ${esc(m?.food || diet?.food || 'not set')} · ${esc(m?.served_g ?? diet?.meal_g ?? '?')} g</summary>
-      <label class="f"><span>Food</span><input class="inp" id="ml-food" value="${esc(m?.food ?? diet?.food ?? '')}"></label>
-      <div class="two"><label class="f"><span>Served (g)</span><input class="inp" id="ml-g" inputmode="decimal" value="${esc(m?.served_g ?? diet?.meal_g ?? '')}"></label>
-      <label class="f"><span>Time</span><input class="inp" type="datetime-local" id="ml-at" value="${esc(defTime)}"></label></div></details>
     ${m ? `<div class="btn-row"><button class="btn danger" id="ml-del">Clear this meal</button></div>` : ''}`,
   sh => {
     sh.querySelectorAll('[data-amt]').forEach(b => b.onclick = () => busy(b, async () => {
-      const row = { cat_id: catId, day, slot: slotK, amount: b.dataset.amt, food: $('#ml-food', sh).value.trim() || null, served_g: num($('#ml-g', sh).value), at: fromLocalInput($('#ml-at', sh).value), by_email: m ? m.by_email : S.user.email };
+      const row = { cat_id: catId, day, slot: slotK, amount: b.dataset.amt, food: m?.food ?? pFood, served_g: m?.served_g ?? pG, at: m ? m.at : fromLocalInput(defTime), by_email: m ? m.by_email : S.user.email };
       const data = await run(db().from('meals').upsert(row, { onConflict: 'cat_id,day,slot' }).select().single());
       S.meals = S.meals.filter(x => x.id !== data.id && !(x.cat_id === catId && x.day === day && x.slot === slotK)).concat(data);
       closeSheet(); render();
       const everyone = S.cats.length > 1 && b.dataset.amt === 'all' && S.cats.every(x => mealFor(x.id, day, slotK)?.amount === 'all');
       if (everyone) { confetti(); toast(`🎉 Everyone ate it all! (${s.name.toLowerCase()} meal)`); }
-      else toast(`${AMT[b.dataset.amt].ico} ${c.name}: ${AMT[b.dataset.amt].t.toLowerCase()}`);
+      else toast(`${c.name}: ${AMT[b.dataset.amt].t.toLowerCase()}`);
     }));
     const del = $('#ml-del', sh);
     if (del) del.onclick = () => busy(del, async () => { await remove('meals', m.id); closeSheet(); });
@@ -675,7 +707,7 @@ function eventSheet(id) {
 }
 function litterSheet(catId) {
   const c = cat(catId);
-  openSheet(`<h2>💩 ${esc(c.name)} · Litter issue</h2><div class="sheet-sub">What did you notice?</div>
+  openSheet(`<h2>${esc(c.name)} · Litter issue</h2><div class="sheet-sub">What did you notice?</div>
     <div class="big-opts" id="lt">${LITTER.map(([l, i]) => `<button class="big-opt" data-l="${esc(l)}"><span class="bo-ico">${i}</span>${esc(l)}</button>`).join('')}</div>
     <label class="f"><span>Note (optional)</span><textarea class="inp" id="lt-note"></textarea></label>
     <button class="btn full" id="lt-save" disabled>Save</button>`,
@@ -683,7 +715,7 @@ function litterSheet(catId) {
     let label = null;
     sh.querySelectorAll('#lt [data-l]').forEach(b => b.onclick = () => { label = b.dataset.l; sh.querySelectorAll('#lt .big-opt').forEach(x => x.classList.toggle('sel', x === b)); $('#lt-save', sh).disabled = false; });
     $('#lt-save', sh).onclick = e => busy(e.currentTarget, async () => {
-      await logEvent({ cat_id: catId, kind: 'litter', label, note: $('#lt-note', sh).value.trim() || null, at: logAt() }, `💩 ${c.name}: ${label}`);
+      await logEvent({ cat_id: catId, kind: 'litter', label, note: $('#lt-note', sh).value.trim() || null, at: logAt() }, `${c.name}: ${label}`);
       closeSheet();
     });
   });
@@ -691,7 +723,7 @@ function litterSheet(catId) {
 function weightSheet(catId) {
   const c = cat(catId);
   const last = S.events.find(e => e.cat_id === catId && e.kind === 'weight');
-  openSheet(`<h2>⚖️ ${esc(c.name)} · Weight</h2><div class="sheet-sub">${last ? `Last: ${round(Number(last.value), 2)} kg on ${esc(fmtDate(evDay(last.at)))}` : 'First weigh-in'}</div>
+  openSheet(`<h2>${esc(c.name)} · Weight</h2><div class="sheet-sub">${last ? `Last: ${round(Number(last.value), 2)} kg on ${esc(fmtDate(evDay(last.at)))}` : 'First weigh-in'}</div>
     <div class="two"><label class="f"><span>Weight (kg)</span><input class="inp" id="w-val" inputmode="decimal" placeholder="4.25"></label>
     <label class="f"><span>When</span><input class="inp" type="datetime-local" id="w-at" value="${esc(toLocalInput(logAt()))}"></label></div>
     <button class="btn full" id="w-save">Save</button>`,
@@ -701,18 +733,17 @@ function weightSheet(catId) {
       const v = num($('#w-val', sh).value);
       if (v == null || v <= 0 || v > 30) { toast('Enter the weight in kg, e.g. 4.25'); return; }
       await insert('events', { cat_id: catId, kind: 'weight', value: v, at: fromLocalInput($('#w-at', sh).value) });
-      closeSheet(); toast(`⚖️ ${c.name}: ${v} kg saved`);
+      closeSheet(); toast(`${c.name}: ${v} kg saved`);
     });
   });
 }
 function behaviorSheet(catId) {
   const c = cat(catId);
-  openSheet(`<h2>📝 ${esc(c.name)} · Behaviour</h2><div class="sheet-sub">Describe anything unusual</div>
+  openSheet(`<h2>${esc(c.name)} · Behaviour</h2><div class="sheet-sub">Describe anything unusual</div>
     <label class="f"><span>What happened?</span><textarea class="inp" id="b-note" placeholder="e.g. hiding under the bed all afternoon"></textarea></label>
     <label class="f"><span>When</span><input class="inp" type="datetime-local" id="b-at" value="${esc(toLocalInput(logAt()))}"></label>
     <label class="check"><input type="checkbox" id="b-keep"> Make this a one-tap quick button for ${esc(c.name)}</label>
-    <div id="b-keep-f" hidden><div class="two"><label class="f"><span>Button name</span><input class="inp" id="b-label" maxlength="30"></label>
-      <label class="f"><span>Emoji</span><input class="inp" id="b-emoji" value="⭐" maxlength="4"></label></div></div>
+    <div id="b-keep-f" hidden><label class="f"><span>Button name</span><input class="inp" id="b-label" maxlength="30"></label></div>
     <button class="btn full" id="b-save">Save</button>`,
   sh => {
     const keep = $('#b-keep', sh);
@@ -722,13 +753,13 @@ function behaviorSheet(catId) {
       if (keep.checked) {
         const label = $('#b-label', sh).value.trim() || note.slice(0, 30);
         if (!label) { toast('Give the button a name'); return; }
-        const k = await insert('counters', { cat_id: catId, label, emoji: $('#b-emoji', sh).value.trim() || '⭐', sort: S.counters.length });
+        const k = await insert('counters', { cat_id: catId, label, emoji: null, sort: S.counters.length });
         await insert('events', { cat_id: catId, kind: 'counter', label, ref_id: k.id, note: note && note !== label ? note : null, at });
         closeSheet(); toast(`New quick button “${label}” added`);
       } else {
         if (!note) { toast('Write what happened'); return; }
         await insert('events', { cat_id: catId, kind: 'behavior', note, at });
-        closeSheet(); toast(`📝 Saved for ${c.name}`);
+        closeSheet(); toast(`Saved for ${c.name}`);
       }
     });
   });
@@ -736,37 +767,74 @@ function behaviorSheet(catId) {
 function counterAddSheet(catId) {
   const c = cat(catId);
   openSheet(`<h2>＋ Quick button for ${esc(c.name)}</h2><div class="sheet-sub">One tap logs it instantly, with the time</div>
-    <div class="two"><label class="f"><span>Name</span><input class="inp" id="k-label" maxlength="30" placeholder="e.g. Cough attack"></label>
-    <label class="f"><span>Emoji</span><input class="inp" id="k-emoji" value="⭐" maxlength="4"></label></div>
-    <div class="chips">${['😮‍💨', '🤧', '😾', '🙀', '😿', '🫣', '🐾', '⭐'].map(x => `<button class="chip" data-e="${x}">${x}</button>`).join('')}</div>
+    <label class="f"><span>Name</span><input class="inp" id="k-label" maxlength="30" placeholder="e.g. Cough attack"></label>
     <div class="btn-row"><button class="btn" id="k-save">Add button</button></div>`,
   sh => {
-    sh.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { $('#k-emoji', sh).value = b.dataset.e; });
     $('#k-save', sh).onclick = e => busy(e.currentTarget, async () => {
       const label = $('#k-label', sh).value.trim();
       if (!label) { toast('Give it a name'); return; }
-      await insert('counters', { cat_id: catId, label, emoji: $('#k-emoji', sh).value.trim() || '⭐', sort: S.counters.length });
+      await insert('counters', { cat_id: catId, label, emoji: null, sort: S.counters.length });
       closeSheet(); toast(`“${label}” added for ${c.name}`);
     });
   });
 }
 function dietSheet(catId) {
   const c = cat(catId), d = currentDiet(catId);
-  const prevFoods = [...new Set(S.diets.map(x => x.food))];
-  openSheet(`<h2>🍽 ${esc(c.name)}'s food</h2><div class="sheet-sub">Changing it starts a new entry in the food history from today</div>
-    <label class="f"><span>Food (brand, type, wet/dry)</span><input class="inp" id="d-food" list="d-foods" value="${esc(d?.food && d.food !== 'Not set' ? d.food : '')}" placeholder="e.g. Royal Canin Renal (dry)"></label>
+  const prevFoods = [...new Set(S.diets.flatMap(x => dietFoods(x)))];
+  // working copy: list of foods + grams per meal for each food
+  let foods = d && dietTotal(d) ? dietFoods(d) : [''];
+  let grams = Object.fromEntries(SLOTS.map(s => [s.k, foods.map(f => { const it = slotItems(d, s.k).find(x => x.food === f); return it ? Number(it.g) : ''; })]));
+  openSheet(`<h2>${esc(c.name)}'s food</h2>
+    <div id="d-body"></div>
     <datalist id="d-foods">${prevFoods.map(f => `<option value="${esc(f)}">`).join('')}</datalist>
-    <label class="f"><span>Grams per meal (4 meals a day)</span><input class="inp" id="d-g" inputmode="decimal" value="${esc(d && Number(d.meal_g) ? d.meal_g : '')}" placeholder="e.g. 15"></label>
-    <div class="muted small" id="d-total" style="font-weight:700;margin:0 2px 10px"></div>
     <button class="btn full" id="d-save">Save</button>`,
   sh => {
-    const upd = () => { const g = num($('#d-g', sh).value); $('#d-total', sh).textContent = g ? `= ${round(g * 4, 1)} g a day` : ''; };
-    $('#d-g', sh).oninput = upd; upd();
+    const body = $('#d-body', sh);
+    const readInputs = () => {
+      body.querySelectorAll('[data-food]').forEach(i => { foods[+i.dataset.food] = i.value; });
+      body.querySelectorAll('[data-g]').forEach(i => { const [k, j] = i.dataset.g.split(':'); grams[k][+j] = i.value; });
+    };
+    const totals = () => {
+      let day = 0;
+      SLOTS.forEach(s => { const t = grams[s.k].reduce((a, g) => a + (num(g) || 0), 0); day += t; const el = $(`[data-tot="${s.k}"]`, body); if (el) el.textContent = t ? `${round(t, 1)} g` : ''; });
+      $('#d-day', body).textContent = day ? `= ${round(day, 1)} g a day` : '';
+    };
+    const draw = () => {
+      const cols = foods.length;
+      body.innerHTML = `<div class="section-lbl">Foods</div>
+        ${foods.map((f, j) => `<div class="food-line"><span class="food-n">${j + 1}</span><input class="inp" data-food="${j}" list="d-foods" value="${esc(f)}" placeholder="${j ? 'e.g. Wet food pouch' : 'e.g. Royal Canin Renal (dry)'}">
+          ${cols > 1 ? `<button class="icon-btn" data-rm="${j}" aria-label="Remove food">${ic('x')}</button>` : ''}</div>`).join('')}
+        ${cols < 3 ? `<button class="chip ghost" id="d-addfood" style="margin:2px 0 4px">＋ Add another food</button>` : ''}
+        <div class="section-lbl">Grams per meal</div>
+        <div class="plan-grid" style="grid-template-columns: 1.3fr repeat(${cols}, 1fr) .9fr">
+          <div></div>${foods.map((f, j) => `<div class="pg-h">${esc(f || 'Food ' + (j + 1))}</div>`).join('')}<div class="pg-h">Total</div>
+          ${SLOTS.map(s => `<div class="pg-slot">${s.ico} ${s.name}</div>${foods.map((f, j) => `<input class="inp pg-in" data-g="${s.k}:${j}" inputmode="decimal" placeholder="0" value="${esc(grams[s.k][j] ?? '')}">`).join('')}<div class="pg-tot" data-tot="${s.k}"></div>`).join('')}
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin:8px 2px 12px">
+          <button class="link" id="d-copy">Copy morning to all meals</button><span class="muted small" id="d-day" style="font-weight:800"></span></div>`;
+      body.querySelectorAll('input').forEach(i => i.oninput = () => { readInputs(); if (i.dataset.food != null) body.querySelectorAll('.pg-h')[+i.dataset.food].textContent = i.value || 'Food ' + (+i.dataset.food + 1); totals(); });
+      body.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { readInputs(); const j = +b.dataset.rm; foods.splice(j, 1); SLOTS.forEach(s => grams[s.k].splice(j, 1)); draw(); });
+      const add = $('#d-addfood', body); if (add) add.onclick = () => { readInputs(); foods.push(''); SLOTS.forEach(s => grams[s.k].push('')); draw(); body.querySelector(`[data-food="${foods.length - 1}"]`).focus(); };
+      $('#d-copy', body).onclick = () => { readInputs(); SLOTS.forEach(s => { grams[s.k] = [...grams.morning]; }); draw(); };
+      totals();
+    };
+    draw();
     $('#d-save', sh).onclick = e => busy(e.currentTarget, async () => {
-      const food = $('#d-food', sh).value.trim(), g = num($('#d-g', sh).value);
-      if (!food || g == null) { toast('Fill in the food and grams'); return; }
-      if (d && d.from_date === today()) await update('diets', d.id, { food, meal_g: g });
-      else await insert('diets', { cat_id: catId, food, meal_g: g, from_date: today() });
+      readInputs();
+      const names = foods.map(f => f.trim());
+      if (!names.some(Boolean)) { toast('Write the name of at least one food'); return; }
+      const plan = Object.fromEntries(SLOTS.map(s => [s.k, names.map((f, j) => ({ food: f, g: num(grams[s.k][j]) || 0 })).filter(x => x.food && x.g > 0)]));
+      const total = SLOTS.reduce((a, s) => a + plan[s.k].reduce((b, x) => b + x.g, 0), 0);
+      if (!total) { toast('Add the grams for at least one meal'); return; }
+      const row = { food: names.filter(Boolean).join(' + '), meal_g: round(total / 4, 2), plan };
+      const go = r => (d && d.from_date === today()) ? db().from('diets').update(r).eq('id', d.id).select().single() : db().from('diets').insert({ ...r, cat_id: catId, from_date: today() }).select().single();
+      const { data, error } = await go(row);
+      if (error) {
+        console.error(error);
+        toast(/plan/.test(error.message || '') ? 'Run the small database update first (see Claude\'s message)' : error.message, [], 7000);
+        return;
+      }
+      S.diets = S.diets.filter(x => x.id !== data.id).concat(data); sortTable('diets'); render();
       closeSheet(); toast(`Food updated for ${c.name}`);
     });
   });
@@ -776,7 +844,7 @@ function medSheet(catId, medId) {
   catId = m ? m.cat_id : catId;
   const c = cat(catId);
   let kind = m?.kind || 'daily';
-  openSheet(`<h2>💊 ${m ? 'Edit' : 'New'} medication · ${esc(c.name)}</h2><div class="sheet-sub">Shows up on Today to tick off when given</div>
+  openSheet(`<h2>${m ? 'Edit' : 'New'} medication · ${esc(c.name)}</h2><div class="sheet-sub">Shows up on Today to tick off when given</div>
     <div class="two"><label class="f"><span>Name</span><input class="inp" id="md-name" value="${esc(m?.name || '')}" placeholder="e.g. Vitamins"></label>
     <label class="f"><span>Dose</span><input class="inp" id="md-dose" value="${esc(m?.dose || '')}" placeholder="e.g. 1 tablet"></label></div>
     <label class="f"><span>Type</span><div class="seg" id="md-kind">
@@ -787,7 +855,7 @@ function medSheet(catId, medId) {
     <label class="f"><span>End (optional)</span><input class="inp" type="date" id="md-end" value="${esc(m?.end_date || '')}"></label></div>
     <div class="chips" id="md-quick"><button class="chip" data-d="5">5 days</button><button class="chip" data-d="7">1 week</button><button class="chip" data-d="14">2 weeks</button><button class="chip" data-m="1">1 month</button><button class="chip" data-m="6">6 months</button></div>
     <label class="f"><span>Notes</span><textarea class="inp" id="md-notes" placeholder="with food, prescribed by…">${esc(m?.notes || '')}</textarea></label>
-    ${m && m.kind !== 'as_needed' && m.active ? `<button class="btn cal full" id="md-cal" style="margin-top:6px">📅 Daily reminder in calendar</button>` : ''}
+    ${m && m.kind !== 'as_needed' && m.active ? `<button class="btn cal full" id="md-cal" style="margin-top:6px">${ic('calendar-plus')} Daily reminder in calendar</button>` : ''}
     <div class="btn-row">${m ? `<button class="btn danger" id="md-del">Delete</button>${m.active ? `<button class="btn soft" id="md-stop">Stop</button>` : ''}` : ''}<button class="btn" id="md-save">Save</button></div>`,
   sh => {
     const help = { daily: 'Every day — leave End empty if ongoing.', course: 'For a set number of days, at set times.', as_needed: 'Log it only when you give it.' };
@@ -808,7 +876,7 @@ function medSheet(catId, medId) {
       if (row.end_date && row.end_date < row.start_date) { toast('End date is before the start'); return; }
       const saved = m ? await update('meds', m.id, { ...row, active: row.end_date && row.end_date < today() ? m.active : true }) : await insert('meds', row);
       if (saved.kind !== 'as_needed' && saved.active && (!saved.end_date || saved.end_date >= today())) medCalSheet(saved.id, true);
-      else { closeSheet(); toast(`💊 ${name} saved`); }
+      else { closeSheet(); toast(`${name} saved`); }
     });
     const cal = $('#md-cal', sh);
     if (cal) cal.onclick = () => medCalSheet(m.id);
@@ -827,18 +895,17 @@ function medCalUrl(m, time) {
   const en = `${start.replaceAll('-', '')}T${pad(Math.min(23, Math.floor(endMin / 60)))}${pad(endMin >= 24 * 60 ? 59 : endMin % 60)}00`;
   const rule = `RRULE:FREQ=DAILY${m.end_date ? `;UNTIL=${m.end_date.replaceAll('-', '')}T235959Z` : ''}`;
   const details = `${m.name}${m.dose ? ` – ${m.dose}` : ''} for ${c?.name}${m.notes ? '\n' + m.notes : ''}\nTick it off in Cat Tracker when given.`;
-  return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`💊 ${c?.name} – ${m.name}`)}&dates=${st}/${en}&ctz=Europe/Athens&recur=${encodeURIComponent(rule)}&details=${encodeURIComponent(details)}`;
+  return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${c?.name} – ${m.name}`)}&dates=${st}/${en}&ctz=Europe/Athens&recur=${encodeURIComponent(rule)}&details=${encodeURIComponent(details)}`;
 }
 function medCalSheet(medId, justSaved) {
   const m = byId(S.meds, medId); if (!m) return;
   const c = cat(m.cat_id), times = m.times && m.times.length ? [...m.times].sort() : null;
   const until = m.end_date ? `until ${fmtDate(m.end_date)}` : 'with no end date';
-  openSheet(`<h2>📅 Reminder for ${esc(m.name)}</h2>
-    <div class="sheet-sub">${justSaved ? 'Saved ✓ · ' : ''}${esc(c?.name)} · every day ${esc(until)}</div>
-    ${times ? times.map(t => `<a class="btn cal full" style="margin-top:8px" href="${esc(medCalUrl(m, t))}" target="_blank" rel="noopener">📅 Add daily ${esc(t)} reminder</a>`).join('')
+  openSheet(`<h2>Reminder for ${esc(m.name)}</h2>
+    <div class="sheet-sub">${justSaved ? 'Saved · ' : ''}${esc(c?.name)} · every day ${esc(until)}</div>
+    ${times ? times.map(t => `<a class="btn cal full" style="margin-top:8px" href="${esc(medCalUrl(m, t))}" target="_blank" rel="noopener">${ic('calendar-plus')} Add daily ${esc(t)} reminder</a>`).join('')
       : `<label class="f"><span>Remind at</span><input class="inp" type="time" id="mc-time" value="20:00"></label>
-         <a class="btn cal full" id="mc-link" href="${esc(medCalUrl(m, '20:00'))}" target="_blank" rel="noopener">📅 Add daily reminder</a>`}
-    <div class="muted small" style="text-align:center;margin:8px 0 0;font-weight:600">Opens Google Calendar: pick the family calendar, then Save${times && times.length > 1 ? ' (once for each time)' : ''}</div>
+         <a class="btn cal full" id="mc-link" href="${esc(medCalUrl(m, '20:00'))}" target="_blank" rel="noopener">${ic('calendar-plus')} Add daily reminder</a>`}
     <div class="btn-row"><button class="btn soft" data-act="close">${justSaved ? 'Skip' : 'Done'}</button></div>`,
   sh => {
     const ti = $('#mc-time', sh);
@@ -848,17 +915,17 @@ function medCalSheet(medId, justSaved) {
 async function medTap(medId, key) {
   const m = byId(S.meds, medId), c = cat(m.cat_id);
   const snapshot = `${m.name}${m.dose ? ` (${m.dose})` : ''}`;
-  if (key === 'now') { await logEvent({ cat_id: m.cat_id, kind: 'med_given', ref_id: m.id, label: 'now', note: snapshot, at: logAt() }, `💊 ${c.name}: ${m.name} given`); return; }
+  if (key === 'now') { await logEvent({ cat_id: m.cat_id, kind: 'med_given', ref_id: m.id, label: 'now', note: snapshot, at: logAt() }, `${c.name}: ${m.name} given`); return; }
   const ev = S.events.find(e => e.kind === 'med_given' && e.ref_id === m.id && e.label === key && evDay(e.at) === viewDay());
   if (ev) {
-    openSheet(`<h2>💊 ${esc(m.name)}${key !== 'day' ? ` · ${esc(key)}` : ''}</h2>
+    openSheet(`<h2>${esc(m.name)}${key !== 'day' ? ` · ${esc(key)}` : ''}</h2>
       <div class="sheet-sub">Given to ${esc(c.name)} by ${esc(whoName(ev.by_email))} at ${esc(fmtTime(ev.at))}</div>
       <div class="btn-row"><button class="btn soft" data-act="close">OK</button><button class="btn danger" id="mt-undo">Not given — undo</button></div>`,
     sh => { $('#mt-undo', sh).onclick = e => busy(e.currentTarget, async () => { await remove('events', ev.id); closeSheet(); }); });
     return;
   }
   const ev2 = await insert('events', { cat_id: m.cat_id, kind: 'med_given', ref_id: m.id, label: key, note: snapshot, at: logAt() });
-  toast(`💊 ${c.name}: ${m.name} ✓`, [{ t: 'Undo', fn: () => remove('events', ev2.id) }]);
+  toast(`${c.name}: ${m.name} given`, [{ t: 'Undo', fn: () => remove('events', ev2.id) }]);
 }
 const REPEATS = [[0, 'Once'], [1, 'Monthly'], [3, '3 months'], [6, '6 months'], [12, 'Yearly']];
 const repeatOf = r => r.repeat_months != null ? Number(r.repeat_months) || 0
@@ -871,7 +938,7 @@ async function saveHealthRows(rows, id) {
     ({ data, error } = await go(rows.map(({ repeat_months, appt_time, ...x }) => x)));
     if (!error) toast('Saved — but run the small database update to keep the repeat/time', [], 7000);
   }
-  if (error) { toast('⚠️ ' + error.message); throw error; }
+  if (error) { toast(error.message); throw error; }
   const ids = data.map(x => x.id);
   S.health = S.health.filter(x => !ids.includes(x.id)).concat(data); sortTable('health'); render();
   return data;
@@ -881,7 +948,7 @@ function healthCalGroup(rs) {
   const day = appt ? r.on_date : r.next_due;
   if (!day) return null;
   const names = rs.length === S.cats.length && rs.length > 1 ? 'All cats' : rs.map(x => cat(x.cat_id)?.name).join(' & ');
-  const title = appt ? `🐱 ${names} – vet: ${r.title}` : `🐱 ${names} – ${r.title} due`;
+  const title = appt ? `${names} – vet: ${r.title}` : `${names} – ${r.title} due`;
   const rep = appt ? 0 : repeatOf(r);
   let u = calUrl(title, day, `${HKIND[r.kind].one} for ${names}${rep ? ` (${repeatText(rep)})` : ''}${r.notes ? '\n' + r.notes : ''}\n(from Cat Tracker)`);
   if (appt && r.appt_time && /^\d{2}:\d{2}$/.test(r.appt_time)) {
@@ -900,7 +967,7 @@ function healthSheet(id, opts = {}) {
   let repeat = r ? repeatOf(r) : (opts.repeat ?? 0);
   const startDate = opts.date || r?.on_date || today();
   openSheet(`<h2>${r ? 'Edit record' : opts.title ? 'Log next dose' : 'New health record'}</h2>
-    <div class="chips" id="h-cat" style="margin:8px 0">${!r && S.cats.length > 1 ? `<button class="chip" data-c="all">🐾 All cats</button>` : ''}${S.cats.map(c => `<button class="chip" data-c="${c.id}">${avatar(c, 'sm')} ${esc(c.name)}</button>`).join('')}</div>
+    <div class="chips" id="h-cat" style="margin:8px 0">${!r && S.cats.length > 1 ? `<button class="chip" data-c="all">${ic('paw')} All cats</button>` : ''}${S.cats.map(c => `<button class="chip" data-c="${c.id}">${avatar(c, 'sm')} ${esc(c.name)}</button>`).join('')}</div>
     <div class="seg" id="h-kind">${Object.entries(HKIND).map(([k, K]) => `<button data-k="${k}">${K.ico} ${K.one}</button>`).join('')}</div>
     <label class="f"><span id="h-title-l">Name</span><input class="inp" id="h-title" value="${esc(r?.title || opts.title || '')}"></label>
     <div class="chips" id="h-sugg"></div>
@@ -962,7 +1029,7 @@ function healthSheet(id, opts = {}) {
 async function setVetDone(ids, when) {
   const { data, error } = await db().from('health').update({ done_at: when }).in('id', ids).select();
   if (error) {
-    toast(/done_at/.test(error.message || '') ? '⚠️ Run the small database update first (see Claude\'s message)' : '⚠️ ' + error.message, [], 7000);
+    toast(/done_at/.test(error.message || '') ? 'Run the small database update first (see Claude\'s message)' : error.message, [], 7000);
     return false;
   }
   const got = data.map(x => x.id);
@@ -977,15 +1044,14 @@ function healthViewSheet(ids, justSaved) {
   const names = rs.length === S.cats.length && rs.length > 1 ? 'All cats' : rs.map(x => cat(x.cat_id)?.name).join(', ');
   // cats that got the same thing on the same day, for "Log next dose"
   const nextCats = rs.length > 1 ? rs.map(x => x.cat_id) : sameGroupCats(r);
-  openSheet(`<h2>${K.ico} ${esc(r.title)}</h2><div class="sheet-sub">${esc(names)} · ${K.one}${justSaved ? ' · saved ✓' : ''}</div>
+  openSheet(`<h2>${K.ico} ${esc(r.title)}</h2><div class="sheet-sub">${esc(names)} · ${K.one}${justSaved ? ' · saved' : ''}</div>
     <div class="card"><dl class="kv"><dt>${appt ? 'Appointment' : r.kind === 'vet' ? 'Visit' : 'Given'}</dt><dd>${esc(fmtDate(r.on_date))}${r.kind === 'vet' && r.appt_time ? ` at ${esc(r.appt_time)}` : ''}</dd>
       ${rep ? `<dt>Repeats</dt><dd>${esc(repeatText(rep))}</dd>` : ''}
       ${r.next_due ? `<dt>Next due</dt><dd>${esc(fmtDate(r.next_due))} ${isLatestOfKind(r) ? dueBadge(diffDays(t, r.next_due)) : ''}</dd>` : ''}
       ${r.notes ? `<dt>Notes</dt><dd style="white-space:pre-wrap">${esc(r.notes)}</dd>` : ''}</dl></div>
-    ${cal ? `<a class="btn cal full" href="${esc(cal.url)}" target="_blank" rel="noopener">📅 Add ${appt ? 'appointment' : cal.rep ? 'repeating reminder' : 'reminder'} to family calendar</a>
-      <div class="muted small" style="text-align:center;margin:6px 0 0;font-weight:600">${cal.rep ? `Repeats ${esc(repeatText(cal.rep))} in the calendar, so you only need to add it once. ` : ''}Pick the family calendar, then Save</div>` : ''}
-    ${appt ? `<button class="btn full" id="hv-done" style="margin-top:10px">✓ Mark visit as done</button>` : ''}
-    ${r.kind === 'vet' && r.done_at ? `<div class="muted small" style="text-align:center;margin-top:10px;font-weight:700">✓ Marked done ${esc(fmtDayLabel(evDay(r.done_at)).toLowerCase())} at ${esc(fmtTime(r.done_at))} · <button class="link" id="hv-undone">Undo</button></div>` : ''}
+    ${cal ? `<a class="btn cal full" href="${esc(cal.url)}" target="_blank" rel="noopener">${ic('calendar-plus')} Add ${appt ? 'appointment' : cal.rep ? 'repeating reminder' : 'reminder'} to family calendar</a>` : ''}
+    ${appt ? `<div class="btn-row"><button class="btn danger" data-act="vet-cancel" data-id="${r.id}">${ic('x')} Cancel appointment</button><button class="btn" id="hv-done">${ic('check')} Mark as done</button></div>` : ''}
+    ${r.kind === 'vet' && r.done_at ? `<div class="muted small" style="text-align:center;margin-top:10px;font-weight:700">Marked done ${esc(fmtDayLabel(evDay(r.done_at)).toLowerCase())} at ${esc(fmtTime(r.done_at))} · <button class="link" id="hv-undone">Undo</button></div>` : ''}
     <div class="btn-row"><button class="btn soft" data-act="close">Close</button>${rs.length === 1 ? `<button class="btn soft" id="hv-edit">Edit</button>` : ''}
       ${!appt && (r.next_due || rep) ? `<button class="btn soft" id="hv-again">Log next dose</button>` : ''}</div>`,
   sh => {
@@ -995,7 +1061,7 @@ function healthViewSheet(ids, justSaved) {
     if (dn) dn.onclick = () => busy(dn, async () => {
       if (await setVetDone(visitIds, new Date().toISOString())) {
         closeSheet();
-        toast(`✓ ${r.title} done`, [{ t: 'Add notes', fn: () => healthSheet(r.id) }]);
+        toast(`${r.title} done`, [{ t: 'Add notes', fn: () => healthSheet(r.id) }]);
       }
     });
     const ud = $('#hv-undone', sh);
@@ -1009,7 +1075,7 @@ function catSheet(id) {
   let color = c?.color || COLORS[S.cats.length % COLORS.length], photo = c?.photo || null;
   openSheet(`<h2>${c ? `Edit ${esc(c.name)}` : 'New cat'}</h2>
     <div style="display:flex;align-items:center;gap:14px;margin:10px 0"><div id="cs-av"></div>
-      <label class="btn soft" style="flex:1">📷 ${photo ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" id="cs-photo" hidden></label>
+      <label class="btn soft" style="flex:1">${ic('camera')} ${photo ? 'Change photo' : 'Add photo'}<input type="file" accept="image/*" id="cs-photo" hidden></label>
       ${photo ? `<button class="btn soft" id="cs-nophoto">Remove</button>` : ''}</div>
     <label class="f"><span>Name</span><input class="inp" id="cs-name" value="${esc(c?.name || '')}"></label>
     <label class="f"><span>Colour</span><div class="swatches" id="cs-col">${COLORS.map(x => `<button class="swatch" data-c="${x}" style="background:${x}"></button>`).join('')}</div></label>
@@ -1083,7 +1149,7 @@ function confetti() {
 
 /* ---------- backup ---------- */
 async function exportAll() {
-  toast('📦 Preparing backup…', [], 8000);
+  toast('Preparing backup…', [], 8000);
   try {
     const all = {};
     for (const t of TABLES) all[t] = await fetchAll(t, true);
@@ -1091,7 +1157,7 @@ async function exportAll() {
     const when = iso => iso ? `${dayStr(new Date(iso))} ${fmtTime(iso)}` : '';
     const sheets = {
       Cats: all.cats.map(c => ({ Name: c.name, Birthday: c.birthday, Microchip: c.microchip, Vet: c.vet, Notes: c.notes })),
-      Food: all.diets.map(d => ({ Cat: cn(d.cat_id), Food: d.food, 'Grams per meal': Number(d.meal_g), 'From': d.from_date })),
+      Food: all.diets.map(d => ({ Cat: cn(d.cat_id), From: d.from_date, ...Object.fromEntries(SLOTS.map(sl => [sl.name, slotText(d, sl.k)])), 'Total g a day': dietTotal(d) })),
       Meals: all.meals.sort((a, b) => a.day.localeCompare(b.day)).map(m => ({ Cat: cn(m.cat_id), Day: m.day, Meal: SLOT[m.slot].name, Ate: AMT[m.amount].t, 'Served g': m.served_g == null ? '' : Number(m.served_g), Food: m.food, Time: when(m.at), By: m.by_email })),
       Health: all.health.map(r => ({ Cat: cn(r.cat_id), Type: HKIND[r.kind].one, Name: r.title, Date: r.on_date, 'Next due': r.next_due, Notes: r.notes })),
       Medications: all.meds.map(m => ({ Cat: cn(m.cat_id), Name: m.name, Dose: m.dose, Type: m.kind, Times: (m.times || []).join(', '), Start: m.start_date, End: m.end_date, Active: m.active, Notes: m.notes })),
@@ -1112,8 +1178,8 @@ async function exportAll() {
       a.href = URL.createObjectURL(new Blob([JSON.stringify(all, null, 1)], { type: 'application/json' }));
       a.download = `${name}.json`; a.click();
     }
-    toast('✅ Backup downloaded');
-  } catch (e) { console.error(e); toast('⚠️ Backup failed: ' + (e.message || e)); }
+    toast('Backup downloaded');
+  } catch (e) { console.error(e); toast('Backup failed: ' + (e.message || e)); }
 }
 
 /* ---------- actions ---------- */
@@ -1122,8 +1188,8 @@ const ACT = {
   close: () => closeSheet(),
   retry: () => loadAll(),
   meal: d => mealSheet(d.cat, d.slot, d.day || today()),
-  count: d => { const k = byId(S.counters, d.id); logEvent({ cat_id: k.cat_id, kind: 'counter', label: k.label, ref_id: k.id, at: logAt() }, `${k.emoji || '⭐'} ${cat(k.cat_id).name}: ${k.label}`).catch(() => {}); },
-  vomit: d => logEvent({ cat_id: d.cat, kind: 'vomit', at: logAt() }, `🤮 ${cat(d.cat).name} puked — logged`).catch(() => {}),
+  count: d => { const k = byId(S.counters, d.id); logEvent({ cat_id: k.cat_id, kind: 'counter', label: k.label, ref_id: k.id, at: logAt() }, `${cat(k.cat_id).name}: ${k.label}`).catch(() => {}); },
+  vomit: d => logEvent({ cat_id: d.cat, kind: 'vomit', at: logAt() }, `${cat(d.cat).name} puked, logged`).catch(() => {}),
   litter: d => litterSheet(d.cat),
   weight: d => weightSheet(d.cat),
   behavior: d => behaviorSheet(d.cat),
@@ -1147,7 +1213,16 @@ const ACT = {
   'health-view': d => healthViewSheet(d.id.split(',')),
   'health-tab': d => { S.healthTab = d.k; render(); window.scrollTo(0, 0); },
   'vet-done': (d, el) => { const r = byId(S.health, d.id); if (!r) return; busy(el, async () => {
-    if (await setVetDone(sameVisitIds(r), new Date().toISOString())) toast(`✓ ${r.title} done`, [{ t: 'Add notes', fn: () => healthSheet(r.id) }]); }); },
+    if (await setVetDone(sameVisitIds(r), new Date().toISOString())) toast(`${r.title} done`, [{ t: 'Add notes', fn: () => healthSheet(r.id) }]); }); },
+  'vet-cancel': d => {
+    const r = byId(S.health, d.id); if (!r) return;
+    const ids = sameVisitIds(r), names = groupNames(ids.map(i => byId(S.health, i)).filter(Boolean));
+    confirmSheet('Cancel this appointment?', `${r.title} for ${names} on ${fmtDate(r.on_date)}${r.appt_time ? ` at ${r.appt_time}` : ''}. It will be removed. If it's in your calendar, delete it there too.`, 'Cancel appointment', async () => {
+      const { error } = await db().from('health').delete().in('id', ids);
+      if (error) { toast(error.message); return; }
+      S.health = S.health.filter(x => !ids.includes(x.id)); render(); toast('Appointment cancelled');
+    }, 'Keep it');
+  },
   'health-given': d => { const r = byId(S.health, d.id); if (!r) return;
     healthSheet(null, { cats: sameGroupCats(r), kind: r.kind, title: r.title, repeat: repeatOf(r), date: today() }); },
   'hist-cat': d => { S.histCat = d.cat; S.histLimit = 150; render(); },
@@ -1209,14 +1284,14 @@ async function checkVersion() {
   if (updateShown || location.protocol !== 'https:') return;
   try {
     const v = (await (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' })).text()).trim();
-    if (v && v !== APP_VERSION && /^[\w.-]{1,40}$/.test(v)) showUpdate();
+    if (v && v > APP_VERSION && /^[\w.-]{1,40}$/.test(v)) showUpdate(); // only a newer version
   } catch (e) { /* offline */ }
 }
 function showUpdate() {
   updateShown = true;
   const bar = document.createElement('div');
   bar.id = 'update-bar';
-  bar.innerHTML = `<span>✨ A new version is ready</span><button>Update</button>`;
+  bar.innerHTML = `<span>A new version is ready</span><button>Update</button>`;
   bar.querySelector('button').onclick = async () => {
     bar.querySelector('button').textContent = 'Updating…';
     try {
